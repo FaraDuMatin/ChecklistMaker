@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Checklist</title>
+<style>
+  :root{
+    --paper:#f5f2e9; --ink:#1c1b17; --line:#d8d2c2;
+    --accent:#e94f37; --tick:#2f8f4e; --muted:#6f6a5c;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+    display:flex; justify-content:center; padding:32px 16px; min-height:100vh;
+  }
+  .sheet{width:100%; max-width:560px}
+  header{display:flex; align-items:baseline; justify-content:space-between; margin-bottom:24px}
+  h1{font-size:15px; letter-spacing:.25em; text-transform:uppercase; margin:0; font-weight:700}
+  .tag{font-size:11px; color:var(--muted); letter-spacing:.15em; text-transform:uppercase}
+  input,textarea{
+    width:100%; font:inherit; color:var(--ink); background:transparent;
+    border:none; border-bottom:1.5px solid var(--line); padding:10px 2px; outline:none;
+  }
+  input:focus,textarea:focus{border-color:var(--accent)}
+  textarea{resize:vertical; min-height:200px; line-height:1.9}
+  label{display:block; font-size:11px; letter-spacing:.15em; text-transform:uppercase; color:var(--muted); margin:22px 0 4px}
+  button{
+    font:inherit; font-weight:700; letter-spacing:.1em; text-transform:uppercase; font-size:12px;
+    background:var(--ink); color:var(--paper); border:none; padding:14px 20px; cursor:pointer;
+  }
+  button:hover{background:var(--accent)}
+  button.ghost{background:transparent; color:var(--ink); border:1.5px solid var(--ink)}
+  button.ghost:hover{background:var(--ink); color:var(--paper)}
+  .row{display:flex; gap:10px; flex-wrap:wrap; margin-top:24px}
+  .share{margin-top:20px; padding:12px; border:1.5px dashed var(--line); font-size:12px; word-break:break-all; color:var(--muted); display:none}
+  .item{
+    display:flex; gap:14px; align-items:flex-start; padding:14px 2px;
+    border-bottom:1px solid var(--line); cursor:pointer; user-select:none;
+  }
+  .box{
+    flex:0 0 22px; width:22px; height:22px; border:2px solid var(--ink); margin-top:1px;
+    display:flex; align-items:center; justify-content:center; font-weight:700; color:var(--tick);
+  }
+  .done .box{background:var(--tick); border-color:var(--tick); color:var(--paper)}
+  .done .txt{color:var(--muted); text-decoration:line-through}
+  .txt{line-height:1.5; padding-top:1px}
+  .bar{height:6px; background:var(--line); margin:20px 0 4px}
+  .fill{height:100%; background:var(--tick); width:0; transition:width .2s}
+  .prog{font-size:11px; letter-spacing:.15em; text-transform:uppercase; color:var(--muted)}
+  .empty{color:var(--muted); font-size:13px; line-height:1.7; margin-top:30px}
+  a.link{color:var(--accent); text-decoration:none; border-bottom:1px solid var(--accent)}
+</style>
+</head>
+<body>
+<div class="sheet" id="app"></div>
+
+<script>
+const $ = (h)=>{const d=document.createElement('div');d.innerHTML=h.trim();return d.firstChild};
+const enc = (o)=>btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+const dec = (s)=>JSON.parse(decodeURIComponent(escape(atob(s))));
+const app = document.getElementById('app');
+
+function router(){
+  const h = location.hash;
+  if(h.startsWith('#/check?d=')) return renderCheck(h.slice(10));
+  renderMake();
+}
+
+function renderMake(){
+  app.innerHTML='';
+  app.append($(`
+   <div>
+    <header><h1>Checklist</h1><span class="tag">Build</span></header>
+    <label>Title</label>
+    <input id="title" placeholder="Untitled checklist" autocomplete="off">
+    <label>Items — one per line</label>
+    <textarea id="items" placeholder="Preheat oven&#10;Grease the pan&#10;Mix the batter"></textarea>
+    <div class="row">
+      <button id="gen">Create checklist</button>
+    </div>
+    <div class="share" id="share"></div>
+   </div>`));
+
+  document.getElementById('gen').onclick=()=>{
+    const title=document.getElementById('title').value.trim()||'Untitled checklist';
+    const items=document.getElementById('items').value.split('\n').map(s=>s.trim()).filter(Boolean);
+    if(!items.length){document.getElementById('items').focus();return;}
+    const code=enc({t:title,i:items});
+    const url=location.origin+location.pathname+'#/check?d='+code;
+    const s=document.getElementById('share');
+    s.style.display='block';
+    s.innerHTML='';
+    s.append($(`<div>Share link:<br><a class="link" href="${url}">${url}</a></div>`));
+    const r=$(`<div class="row"></div>`);
+    const open=$(`<button>Open checklist</button>`); open.onclick=()=>location.hash='#/check?d='+code;
+    const copy=$(`<button class="ghost">Copy link</button>`); copy.onclick=()=>{navigator.clipboard.writeText(url);copy.textContent='Copied';setTimeout(()=>copy.textContent='Copy link',1200)};
+    r.append(open,copy); s.append(r);
+  };
+}
+
+function renderCheck(code){
+  let data;
+  try{data=dec(code)}catch(e){app.innerHTML='<p class="empty">Broken or missing checklist link. <a class="link" href="#/make">Make a new one</a>.</p>';return;}
+  const key='cl:'+code;
+  let state=JSON.parse(localStorage.getItem(key)||'{}');
+
+  app.innerHTML='';
+  const head=$(`<header><h1>${escapeHtml(data.t)}</h1><span class="tag">Check</span></header>`);
+  const bar=$(`<div class="bar"><div class="fill" id="fill"></div></div>`);
+  const prog=$(`<div class="prog" id="prog"></div>`);
+  const list=$(`<div id="list"></div>`);
+  app.append(head,bar,prog,list);
+
+  data.i.forEach((text,idx)=>{
+    const done=!!state[idx];
+    const row=$(`<div class="item ${done?'done':''}"><div class="box">${done?'✓':''}</div><div class="txt">${escapeHtml(text)}</div></div>`);
+    row.onclick=()=>{
+      state[idx]=!state[idx];
+      localStorage.setItem(key,JSON.stringify(state));
+      row.classList.toggle('done',state[idx]);
+      row.querySelector('.box').textContent=state[idx]?'✓':'';
+      update();
+    };
+    list.append(row);
+  });
+
+  const actions=$(`<div class="row"></div>`);
+  const reset=$(`<button class="ghost">Reset</button>`);
+  reset.onclick=()=>{state={};localStorage.removeItem(key);renderCheck(code)};
+  const make=$(`<button class="ghost">New checklist</button>`);
+  make.onclick=()=>location.hash='#/make';
+  actions.append(reset,make); app.append(actions);
+
+  function update(){
+    const n=data.i.length, d=Object.values(state).filter(Boolean).length;
+    document.getElementById('fill').style.width=(d/n*100)+'%';
+    document.getElementById('prog').textContent=`${d} / ${n} done`;
+  }
+  update();
+}
+
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+window.addEventListener('hashchange',router);
+router();
+</script>
+</body>
+</html>
